@@ -23,6 +23,14 @@ struct GpuPoint {
     _padding: u32,
 };
 
+struct GpuLine {
+    color: vec4<f32>,
+    point1: vec2<f32>,
+    point2: vec2<f32>,
+    element_id: u32,
+    _padding: vec3<u32>,
+};
+
 struct SelectionInfo {
     pointer_pos: vec2<f32>,
     hovered_element_id: atomic<u32>,
@@ -44,9 +52,13 @@ var<storage, read_write> selection_info: SelectionInfo;
 
 @group(0) @binding(4)
 var<storage, read> points: array<GpuPoint>;
-
 @group(0) @binding(5)
 var<uniform> num_points: u32;
+
+@group(0) @binding(6)
+var<storage, read> lines: array<GpuLine>;
+@group(0) @binding(7)
+var<uniform> num_lines: u32;
 
 struct Triangle {
     v0: GpuVertex,
@@ -58,11 +70,21 @@ const PI = 3.14159265358979f;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
-    let point_index = global_id.x;
+    var element_index = global_id.x;
 
-    if (point_index >= num_points) {
+    if (element_index < num_points) {
+        generate_point(element_index);
         return;
     }
+    element_index -= num_points;
+    if (element_index < num_lines) {
+        generate_line(element_index);
+        return;
+    }
+    element_index -= num_lines;
+}
+
+fn generate_point(point_index: u32) {
     let point = points[point_index];
 
     var pointer_pos_ndc = selection_info.pointer_pos/view_transform.viewport_size * 2.0 - 1.0;
@@ -81,7 +103,6 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     //let center_ndc = pointer_pos_ndc;
 
     let half_size = 3.0; // pixels
-    //var color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 
     let radius_hypotenuse_ndc = vec2<f32>(2f*half_size/view_transform.viewport_size.x, 2f*half_size/view_transform.viewport_size.y);
 
@@ -111,6 +132,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             );
         }
     }
+}
+
+fn generate_line(line_index: u32) {
 }
 
 fn point_within_triangle(point: vec2<f32>, v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>) -> bool {

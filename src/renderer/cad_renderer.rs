@@ -18,7 +18,9 @@ pub struct CadRenderer {
     selection_info_readback_buffer: Buffer,
     points_buffer: Buffer,
     num_points_buffer: Buffer,
-    num_points: u32,
+    lines_buffer: Buffer,
+    num_lines_buffer: Buffer,
+    num_elements: u32,
     compute_bind_group: BindGroup,
     compute_pipeline: wgpu::ComputePipeline,
 
@@ -73,12 +75,20 @@ impl CadRenderer {
 
         let points_buffer = Buffer::builder()
             .label("CAD Points Buffer")
-            .size(1024)
             .usage(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)
             .build(device);
-
         let num_points_buffer = Buffer::builder()
             .label("CAD Num Points Buffer")
+            .size(4)
+            .usage(wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST)
+            .build(device);
+
+        let lines_buffer = Buffer::builder()
+            .label("CAD Lines Buffer")
+            .usage(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)
+            .build(device);
+        let num_lines_buffer = Buffer::builder()
+            .label("CAD Num Lines Buffer")
             .size(4)
             .usage(wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST)
             .build(device);
@@ -125,6 +135,20 @@ impl CadRenderer {
                 binding: BindingDescriptor::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     resource: &num_points_buffer,
+                },
+            })
+            .entry(BindGroupEntry {
+                visibility: wgpu::ShaderStages::COMPUTE,
+                binding: BindingDescriptor::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    resource: &lines_buffer,
+                },
+            })
+            .entry(BindGroupEntry {
+                visibility: wgpu::ShaderStages::COMPUTE,
+                binding: BindingDescriptor::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    resource: &num_lines_buffer,
                 },
             })
             .build(device);
@@ -210,7 +234,9 @@ impl CadRenderer {
             selection_info_readback_buffer,
             points_buffer,
             num_points_buffer,
-            num_points: 0,
+            lines_buffer,
+            num_lines_buffer,
+            num_elements: 0,
             compute_bind_group,
             compute_pipeline,
             render_pipeline,
@@ -233,6 +259,7 @@ impl CadRenderer {
 
         self.background_color = wgpu::Color::BLACK;
         let mut points: Vec<GpuPoint> = Vec::new();
+        let lines: Vec<GpuLine> = Vec::new();
         if model.is_some() {
             self.background_color = wgpu::Color::WHITE;
             points = model
@@ -256,18 +283,30 @@ impl CadRenderer {
                 })
                 .collect();
         }
-        self.num_points = points.len() as u32;
+        self.num_elements = (points.len() + lines.len()) as u32;
+
         let points_buffer_size = (points.len() * std::mem::size_of::<GpuPoint>()) as u64;
         if self.points_buffer.size() < points_buffer_size {
             self.points_buffer.resize(points_buffer_size);
             recreate_bind_groups = true;
         }
         queue.write_buffer(&self.points_buffer.data(), 0, bytemuck::cast_slice(&points));
-
         queue.write_buffer(
             &self.num_points_buffer.data(),
             0,
-            &self.num_points.to_ne_bytes(),
+            &(points.len() as u32).to_ne_bytes(),
+        );
+
+        let lines_buffer_size = (lines.len() * std::mem::size_of::<GpuLine>()) as u64;
+        if self.lines_buffer.size() < lines_buffer_size {
+            self.lines_buffer.resize(lines_buffer_size);
+            recreate_bind_groups = true;
+        }
+        queue.write_buffer(&self.lines_buffer.data(), 0, bytemuck::cast_slice(&lines));
+        queue.write_buffer(
+            &self.num_lines_buffer.data(),
+            0,
+            &(lines.len() as u32).to_ne_bytes(),
         );
 
         let vertex_buffer_size = (3 * 16 * points.len() * std::mem::size_of::<GpuVertex>()) as u64;
@@ -352,7 +391,7 @@ impl CadRenderer {
             compute_pass.set_pipeline(&self.compute_pipeline);
             compute_pass.set_bind_group(0, self.compute_bind_group.data(), &[]);
 
-            let workgroup_count = self.num_points.div_ceil(64);
+            let workgroup_count = self.num_elements.div_ceil(64);
             compute_pass.dispatch_workgroups(workgroup_count, 1, 1);
         }
 
@@ -474,6 +513,16 @@ pub struct GpuPoint {
     pub location: [f32; 2],
     pub element_id: u32,
     pub _padding: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GpuLine {
+    pub color: [f32; 4],
+    pub point1: [f32; 2],
+    pub point2: [f32; 2],
+    pub element_id: u32,
+    pub _padding: [u32; 3],
 }
 
 #[repr(C)]
