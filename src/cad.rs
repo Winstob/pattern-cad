@@ -12,7 +12,7 @@ use crate::cad::model::CadModel;
 use crate::commands::UiCommand;
 use crate::ui::{ViewportEvent, ViewportInput};
 use document::CadDocument;
-use element::point::PointDefinition;
+use element::PointDefinition;
 use expression::Expression;
 use tool::CadTool;
 use view::CadView;

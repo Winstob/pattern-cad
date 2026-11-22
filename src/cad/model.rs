@@ -4,17 +4,20 @@ use std::collections::HashMap;
 
 pub struct CadModel {
     pub points: HashMap<ElementId, CadModelElement<CadModelPoint>>,
+    pub lines: HashMap<ElementId, CadModelElement<CadModelLine>>,
 }
 
 impl CadModel {
     pub fn new() -> Self {
         CadModel {
             points: HashMap::new(),
+            lines: HashMap::new(),
         }
     }
 
     pub fn clear(&mut self) {
         self.points.clear();
+        self.lines.clear();
     }
 }
 
@@ -24,4 +27,9 @@ pub struct CadModelElement<T> {
 
 pub struct CadModelPoint {
     pub location: Vec2,
+}
+
+pub struct CadModelLine {
+    pub start: Vec2,
+    pub end: Vec2,
 }

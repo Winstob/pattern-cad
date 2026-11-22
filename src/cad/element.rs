@@ -1,7 +1,5 @@
-pub mod point;
-
+use crate::cad::expression::Expression;
 use crate::cad::ids::ElementId;
-use point::*;
 
 #[derive(Debug)]
 pub struct Element {
@@ -12,4 +10,15 @@ pub struct Element {
 #[derive(Debug)]
 pub enum ElementDefinition {
     Point(PointDefinition),
+    Line(LineDefinition),
+}
+
+#[derive(Debug)]
+pub enum PointDefinition {
+    Coordinates { x: Expression, y: Expression },
+}
+
+#[derive(Debug)]
+pub enum LineDefinition {
+    Endpoints { start: ElementId, end: ElementId },
 }

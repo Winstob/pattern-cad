@@ -259,7 +259,7 @@ impl CadRenderer {
 
         self.background_color = wgpu::Color::BLACK;
         let mut points: Vec<GpuPoint> = Vec::new();
-        let lines: Vec<GpuLine> = Vec::new();
+        let mut lines: Vec<GpuLine> = Vec::new();
         if model.is_some() {
             self.background_color = wgpu::Color::WHITE;
             points = model
@@ -279,7 +279,28 @@ impl CadRenderer {
                     },
                     location: [point.element.location.x, point.element.location.y],
                     element_id: element_id.0.into(),
-                    _padding: 0,
+                    _padding: Default::default(),
+                })
+                .collect();
+            lines = model
+                .unwrap()
+                .lines
+                .iter()
+                .map(|(element_id, line)| GpuLine {
+                    color: match selection_info.hovered_element_id {
+                        Some(hovered_id) => {
+                            if hovered_id == *element_id {
+                                [0.5, 0.1, 0.0, 1.0]
+                            } else {
+                                [0.0, 0.0, 0.0, 1.0]
+                            }
+                        }
+                        None => [0.0, 0.0, 0.0, 1.0],
+                    },
+                    point1: [line.element.start.x, line.element.start.y],
+                    point2: [line.element.end.x, line.element.end.y],
+                    element_id: element_id.0.into(),
+                    _padding: Default::default(),
                 })
                 .collect();
         }
