@@ -44,24 +44,58 @@ impl CadDocument {
         id
     }
 
-    pub fn add_point(&mut self, def: PointDefinition) {
-        //println!("Add point: {:?}", def);
-        let element_id = self.allocate_element_id();
-        let point = Element {
-            id: element_id,
-            def: ElementDefinition::Point(def),
-        };
-
+    pub fn add_feature(&mut self) -> FeatureId {
         let feature_id = self.allocate_feature_id();
         let feature = Feature {
             id: feature_id,
-            elements: vec![point],
+            elements: Default::default(),
         };
 
         self.history.insert(self.timeline_position, feature);
         self.timeline_position += 1;
 
         self.regenerate();
+
+        feature_id
+    }
+
+    pub fn add_element(
+        &mut self,
+        feature_id: FeatureId,
+        element_def: ElementDefinition,
+    ) -> Result<ElementId, String> {
+        let element_id = self.allocate_element_id();
+        let element = Element {
+            id: element_id,
+            def: element_def,
+        };
+
+        self.get_feature(feature_id)?.elements.push(element); // why doesn't this work?
+
+        self.regenerate();
+        Ok(element_id)
+    }
+
+    pub fn remove_element(
+        &mut self,
+        feature_id: FeatureId,
+        element_id: ElementId,
+    ) -> Result<(), String> {
+        // TODO: make sure something actually got deleted
+        self.get_feature(feature_id)?
+            .elements
+            .retain(|element| element.id != element_id);
+        self.regenerate();
+        Ok(())
+    }
+
+    fn get_feature(&mut self, feature_id: FeatureId) -> Result<&mut Feature, String> {
+        for feature in self.history.iter_mut() {
+            if feature.id == feature_id {
+                return Ok(feature);
+            }
+        }
+        Err(format!("FeatureId {feature_id:?} not found!"))
     }
 
     fn regenerate(&mut self) -> bool {
@@ -80,8 +114,10 @@ impl CadDocument {
                 }
             }
             if elements_solved == num_elements {
+                println!("");
                 return true;
             } else if elements_solved == prev_elements_solved {
+                println!("");
                 return false;
             }
             prev_elements_solved = elements_solved;

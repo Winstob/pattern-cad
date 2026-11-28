@@ -8,7 +8,6 @@ struct DrawIndirectArgs {
 struct ViewTransform {
     matrix: mat4x4<f32>,
     viewport_size: vec2<f32>,
-    _padding: vec2<f32>,
 }
 
 struct GpuVertex {
@@ -20,7 +19,6 @@ struct GpuPoint {
     color: vec4<f32>,
     position: vec2<f32>,
     element_id: u32,
-    _padding: u32,
 };
 
 struct GpuLine {
@@ -28,14 +26,12 @@ struct GpuLine {
     point1: vec2<f32>,
     point2: vec2<f32>,
     element_id: u32,
-    _padding: vec3<u32>,
 };
 
 struct SelectionInfo {
     pointer_pos: vec2<f32>,
     hovered_element_id: atomic<u32>,
     has_hovered_element: atomic<u32>,
-    //_padding: u32,
 };
 
 @group(0) @binding(0)
@@ -135,6 +131,55 @@ fn generate_point(point_index: u32) {
 }
 
 fn generate_line(line_index: u32) {
+    let line = lines[line_index];
+    if (all(line.point1 == line.point2)) {
+        return;
+    }
+
+    let width = 3f; // pixels
+
+    let radius_hypotenuse_ndc = vec2<f32>(width/view_transform.viewport_size.x, width/view_transform.viewport_size.y);
+    let dir = normalize(line.point2 - line.point1);
+    let perpendicular_dir = vec2<f32>(dir.y, -dir.x);
+
+    let p1_ndc = (view_transform.matrix * vec4<f32>(line.point1.x, -line.point1.y, 0.0, 1.0)).xy;
+    let p2_ndc = (view_transform.matrix * vec4<f32>(line.point2.x, -line.point2.y, 0.0, 1.0)).xy;
+
+    let v1 = p1_ndc + perpendicular_dir*radius_hypotenuse_ndc;
+    let v2 = p1_ndc - perpendicular_dir*radius_hypotenuse_ndc;
+    let v3 = p2_ndc + perpendicular_dir*radius_hypotenuse_ndc;
+    let v4 = p2_ndc - perpendicular_dir*radius_hypotenuse_ndc;
+
+    new_triangle(v1, v2, v3, line.color, line.element_id);
+    new_triangle(v2, v3, v4, line.color, line.element_id);
+}
+
+fn new_triangle(v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>, color: vec4<f32>, element_id: u32) {
+    var pointer_pos_ndc = selection_info.pointer_pos/view_transform.viewport_size * 2.0 - 1.0;
+    pointer_pos_ndc.y = -pointer_pos_ndc.y;
+
+    let vertex_buf_index = atomicAdd(
+        &draw_args.vertex_count,
+        3
+    );
+
+    vertices[vertex_buf_index + 0u].position = vec4<f32>(v1, 0.0, 1.0);
+    vertices[vertex_buf_index + 0u].color = color;
+    vertices[vertex_buf_index + 1u].position = vec4<f32>(v2, 0.0, 1.0);
+    vertices[vertex_buf_index + 1u].color = color;
+    vertices[vertex_buf_index + 2u].position = vec4<f32>(v3, 0.0, 1.0);
+    vertices[vertex_buf_index + 2u].color = color;
+
+    if (point_within_triangle(pointer_pos_ndc, v1, v2, v3)) {
+        atomicStore(
+            &selection_info.hovered_element_id,
+            element_id,
+        );
+        atomicStore(
+            &selection_info.has_hovered_element,
+            1,
+        );
+    }
 }
 
 fn point_within_triangle(point: vec2<f32>, v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>) -> bool {

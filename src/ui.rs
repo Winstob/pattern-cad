@@ -1,4 +1,5 @@
 use crate::cad::tool::CadTool;
+use crate::cad::tool::DrawLineState;
 use crate::commands::UiCommand;
 use glam::*;
 
@@ -48,7 +49,7 @@ impl Ui {
                             .clicked()
                         {
                             self.pending_commands.push(UiCommand::SelectTool {
-                                tool: CadTool::DrawLine,
+                                tool: CadTool::DrawLine(DrawLineState::PickStart),
                             });
                         }
                     });

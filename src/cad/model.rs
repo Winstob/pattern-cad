@@ -25,10 +25,12 @@ pub struct CadModelElement<T> {
     pub element: T,
 }
 
+#[derive(Debug)]
 pub struct CadModelPoint {
     pub location: Vec2,
 }
 
+#[derive(Debug)]
 pub struct CadModelLine {
     pub start: Vec2,
     pub end: Vec2,

@@ -330,7 +330,8 @@ impl CadRenderer {
             &(lines.len() as u32).to_ne_bytes(),
         );
 
-        let vertex_buffer_size = (3 * 16 * points.len() * std::mem::size_of::<GpuVertex>()) as u64;
+        let vertex_buffer_size =
+            ((3 * 16 * points.len() + 6 * lines.len()) * std::mem::size_of::<GpuVertex>()) as u64;
         if self.vertex_buffer.size() < vertex_buffer_size {
             self.vertex_buffer.resize(vertex_buffer_size);
             recreate_bind_groups = true;
