@@ -23,6 +23,7 @@ impl CadModel {
 
 pub struct CadModelElement<T> {
     pub element: T,
+    pub selectable: bool,
 }
 
 #[derive(Debug)]

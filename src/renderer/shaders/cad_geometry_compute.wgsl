@@ -19,6 +19,7 @@ struct GpuPoint {
     color: vec4<f32>,
     position: vec2<f32>,
     element_id: u32,
+    selectable: u32,
 };
 
 struct GpuLine {
@@ -26,6 +27,7 @@ struct GpuLine {
     point1: vec2<f32>,
     point2: vec2<f32>,
     element_id: u32,
+    selectable: u32,
 };
 
 struct SelectionInfo {
@@ -89,10 +91,12 @@ fn generate_point(point_index: u32) {
     let num_triangles: u32 = 16; // must be at least 3.
                                  // also need to make sure there is enough space in
                                  // the vertex buffer
+    /*
     let vertex_buf_index = atomicAdd(
         &draw_args.vertex_count,
         3u * num_triangles
     );
+    */
 
     let center_world = vec4<f32>(point.position.x, -point.position.y, 0.0, 1.0);
     let center_ndc = (view_transform.matrix * center_world).xy;
@@ -110,6 +114,8 @@ fn generate_point(point_index: u32) {
         let v2 = center_ndc.xy + vec2<f32>(cos(start_angle), sin(start_angle))*radius_hypotenuse_ndc;
         let v3 = center_ndc.xy + vec2<f32>(cos(end_angle), sin(end_angle))*radius_hypotenuse_ndc;
 
+        new_triangle(v1, v2, v3, point.color, point.element_id, point.selectable);
+        /*
         vertices[vertex_buf_index + triangle_index*3 + 0u].position = vec4<f32>(v1, 0.0, 1.0);
         vertices[vertex_buf_index + triangle_index*3 + 0u].color = point.color;
         vertices[vertex_buf_index + triangle_index*3 + 1u].position = vec4<f32>(v2, 0.0, 1.0);
@@ -127,6 +133,7 @@ fn generate_point(point_index: u32) {
                 1,
             );
         }
+        */
     }
 }
 
@@ -150,11 +157,11 @@ fn generate_line(line_index: u32) {
     let v3 = p2_ndc + perpendicular_dir*radius_hypotenuse_ndc;
     let v4 = p2_ndc - perpendicular_dir*radius_hypotenuse_ndc;
 
-    new_triangle(v1, v2, v3, line.color, line.element_id);
-    new_triangle(v2, v3, v4, line.color, line.element_id);
+    new_triangle(v1, v2, v3, line.color, line.element_id, line.selectable);
+    new_triangle(v2, v3, v4, line.color, line.element_id, line.selectable);
 }
 
-fn new_triangle(v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>, color: vec4<f32>, element_id: u32) {
+fn new_triangle(v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>, color: vec4<f32>, element_id: u32, selectable: u32) {
     var pointer_pos_ndc = selection_info.pointer_pos/view_transform.viewport_size * 2.0 - 1.0;
     pointer_pos_ndc.y = -pointer_pos_ndc.y;
 
@@ -170,15 +177,17 @@ fn new_triangle(v1: vec2<f32>, v2: vec2<f32>, v3: vec2<f32>, color: vec4<f32>, e
     vertices[vertex_buf_index + 2u].position = vec4<f32>(v3, 0.0, 1.0);
     vertices[vertex_buf_index + 2u].color = color;
 
-    if (point_within_triangle(pointer_pos_ndc, v1, v2, v3)) {
-        atomicStore(
-            &selection_info.hovered_element_id,
-            element_id,
-        );
-        atomicStore(
-            &selection_info.has_hovered_element,
-            1,
-        );
+    if (selectable != 0) {
+        if (point_within_triangle(pointer_pos_ndc, v1, v2, v3)) {
+            atomicStore(
+                &selection_info.hovered_element_id,
+                element_id,
+            );
+            atomicStore(
+                &selection_info.has_hovered_element,
+                1,
+            );
+        }
     }
 }
 

@@ -85,15 +85,16 @@ impl CadDocument {
         &mut self,
         feature_id: FeatureId,
         element_def: ElementDefinition,
+        selectable: bool,
     ) -> Result<ElementId, String> {
         let element_id = self.allocate_element_id();
         let element = Element {
             id: element_id,
             def: element_def,
+            selectable,
         };
 
         self.get_feature(feature_id)?.elements.push(element); // why doesn't this work?
-        //
         println!("{element_id:?}");
 
         self.regenerate();
@@ -126,6 +127,22 @@ impl CadDocument {
             }
             false
         });
+        Ok(())
+    }
+
+    pub fn set_element_selectability(
+        &mut self,
+        feature_id: FeatureId,
+        element_id: ElementId,
+        selectable: bool,
+    ) -> Result<(), String> {
+        for element in self.get_feature(feature_id)?.elements.iter_mut() {
+            if element.id == element_id {
+                element.selectable = selectable;
+                break;
+            }
+        }
+        self.regenerate();
         Ok(())
     }
 
@@ -188,6 +205,7 @@ impl CadDocument {
                         element: CadModelPoint {
                             location: Vec2 { x, y },
                         },
+                        selectable: element.selectable,
                     },
                 );
             }
@@ -218,6 +236,7 @@ impl CadDocument {
                             start: start,
                             end: end,
                         },
+                        selectable: element.selectable,
                     },
                 );
             }

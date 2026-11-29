@@ -279,7 +279,8 @@ impl CadRenderer {
                     },
                     location: [point.element.location.x, point.element.location.y],
                     element_id: element_id.0.into(),
-                    _padding: Default::default(),
+                    selectable: if point.selectable { 1 } else { 0 },
+                    //_padding: Default::default(),
                 })
                 .collect();
             lines = model
@@ -300,6 +301,7 @@ impl CadRenderer {
                     point1: [line.element.start.x, line.element.start.y],
                     point2: [line.element.end.x, line.element.end.y],
                     element_id: element_id.0.into(),
+                    selectable: if line.selectable { 1 } else { 0 },
                     _padding: Default::default(),
                 })
                 .collect();
@@ -534,7 +536,8 @@ pub struct GpuPoint {
     pub color: [f32; 4],
     pub location: [f32; 2],
     pub element_id: u32,
-    pub _padding: u32,
+    pub selectable: u32,
+    //pub _padding: u32,
 }
 
 #[repr(C)]
@@ -544,7 +547,8 @@ pub struct GpuLine {
     pub point1: [f32; 2],
     pub point2: [f32; 2],
     pub element_id: u32,
-    pub _padding: [u32; 3],
+    pub selectable: u32,
+    pub _padding: [u32; 2],
 }
 
 #[repr(C)]

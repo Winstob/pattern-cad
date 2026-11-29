@@ -5,6 +5,7 @@ use crate::cad::ids::ElementId;
 pub struct Element {
     pub id: ElementId,
     pub def: ElementDefinition,
+    pub selectable: bool,
 }
 
 #[derive(Debug)]

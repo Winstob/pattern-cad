@@ -94,6 +94,7 @@ impl CadEngine {
                             x: Expression::Constant(world_pos.x.into()),
                             y: Expression::Constant(world_pos.y.into()),
                         }),
+                        true,
                     )?;
                 }
                 (
@@ -114,6 +115,7 @@ impl CadEngine {
                                     x: Expression::Constant(world_pos.x.into()),
                                     y: Expression::Constant(world_pos.y.into()),
                                 }),
+                                true,
                             )
                             .expect("Feature should already exist during creation"),
                     };
@@ -124,6 +126,7 @@ impl CadEngine {
                                 start: start_point_id,
                                 end: start_point_id,
                             }),
+                            true,
                         )
                         .expect("Feature should already exist during creation");
 
@@ -136,15 +139,19 @@ impl CadEngine {
                 }
                 (
                     CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id: _,
+                        feature_id,
                         start_point_id: _,
                         end_point_id,
-                        line_id: _,
+                        line_id,
                     }),
                     ViewportEvent::Click { position: _ },
                 ) => {
                     // MouseMoved event handles where to place the line, so we
-                    // just have to update the state here.
+                    // just have to update the selectability and state here.
+
+                    let _ = model.set_element_selectability(*feature_id, *end_point_id, true); // end_point_id may not be owned by this feature, so drop any errors.
+                    model.set_element_selectability(*feature_id, *line_id, true)?;
+
                     // start the next line
                     let feature_id = model.add_feature();
                     let start_point_id = *end_point_id;
@@ -155,6 +162,7 @@ impl CadEngine {
                                 start: start_point_id,
                                 end: start_point_id,
                             }),
+                            false,
                         )
                         .expect("Feature should already exist during creation");
 
@@ -179,15 +187,19 @@ impl CadEngine {
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
 
                     model.remove_elements_except(*feature_id, &[*start_point_id])?;
-                    let end_point_id = model
-                        .add_element(
-                            *feature_id,
-                            ElementDefinition::Point(PointDefinition::Coordinates {
-                                x: Expression::Constant(world_pos.x.into()),
-                                y: Expression::Constant(world_pos.y.into()),
-                            }),
-                        )
-                        .expect("Feature should already exist during creation");
+                    let end_point_id = match self.hovered_element {
+                        Some(selection) => selection,
+                        None => model
+                            .add_element(
+                                *feature_id,
+                                ElementDefinition::Point(PointDefinition::Coordinates {
+                                    x: Expression::Constant(world_pos.x.into()),
+                                    y: Expression::Constant(world_pos.y.into()),
+                                }),
+                                false,
+                            )
+                            .expect("Feature should already exist during creation"),
+                    };
                     let line_id = model
                         .add_element(
                             *feature_id,
@@ -195,6 +207,7 @@ impl CadEngine {
                                 start: *start_point_id,
                                 end: end_point_id,
                             }),
+                            false,
                         )
                         .unwrap();
 
