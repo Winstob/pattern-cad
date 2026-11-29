@@ -136,7 +136,7 @@ fn generate_line(line_index: u32) {
         return;
     }
 
-    let width = 3f; // pixels
+    let width = 2f; // pixels
 
     let radius_hypotenuse_ndc = vec2<f32>(width/view_transform.viewport_size.x, width/view_transform.viewport_size.y);
     let dir = normalize(line.point2 - line.point1);

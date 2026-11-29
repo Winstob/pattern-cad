@@ -13,6 +13,7 @@ pub enum DrawLineState {
     PickEnd {
         feature_id: FeatureId,
         start_point_id: ElementId,
+        end_point_id: ElementId,
         line_id: ElementId,
     },
 }

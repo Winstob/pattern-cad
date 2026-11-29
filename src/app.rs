@@ -65,10 +65,12 @@ impl App {
         );
 
         //println!("{:?}", self.app_ui.cad_viewport_input.pointer_pos);
-        self.cad_engine.handle_input(
-            &mut self.app_ui.cad_viewport_input,
-            self.display_metrics.pixels_per_mm,
-        );
+        self.cad_engine
+            .handle_input(
+                &mut self.app_ui.cad_viewport_input,
+                self.display_metrics.pixels_per_mm,
+            )
+            .unwrap();
 
         let render_output = renderer.render(window, &self.app_ui.cad_viewport_input.pointer_pos);
         if let Some(render_output) = render_output {
@@ -78,7 +80,7 @@ impl App {
     }
 
     fn handle_ui_command(&mut self, cmd: UiCommand) {
-        self.cad_engine.handle_ui_command(cmd);
+        self.cad_engine.handle_ui_command(cmd).unwrap();
     }
 }
 

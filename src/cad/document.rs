@@ -59,6 +59,28 @@ impl CadDocument {
         feature_id
     }
 
+    pub fn remove_feature(&mut self, feature_id: FeatureId) -> Result<(), String> {
+        let mut found = false;
+        let mut index = 0;
+        self.history.retain(|feature| {
+            if feature.id == feature_id {
+                if index < self.timeline_position {
+                    self.timeline_position -= 1;
+                }
+                found = true;
+                false
+            } else {
+                index += 1;
+                true
+            }
+        });
+        self.regenerate();
+        match found {
+            true => Ok(()),
+            false => Err(format!("Feature {feature_id:?} not found!")),
+        }
+    }
+
     pub fn add_element(
         &mut self,
         feature_id: FeatureId,
@@ -71,6 +93,8 @@ impl CadDocument {
         };
 
         self.get_feature(feature_id)?.elements.push(element); // why doesn't this work?
+        //
+        println!("{element_id:?}");
 
         self.regenerate();
         Ok(element_id)
@@ -86,6 +110,22 @@ impl CadDocument {
             .elements
             .retain(|element| element.id != element_id);
         self.regenerate();
+        Ok(())
+    }
+
+    pub fn remove_elements_except(
+        &mut self,
+        feature_id: FeatureId,
+        element_ids: &[ElementId],
+    ) -> Result<(), String> {
+        self.get_feature(feature_id)?.elements.retain(|element| {
+            for element_id in element_ids {
+                if element.id == *element_id {
+                    return true;
+                }
+            }
+            false
+        });
         Ok(())
     }
 
@@ -114,10 +154,8 @@ impl CadDocument {
                 }
             }
             if elements_solved == num_elements {
-                println!("");
                 return true;
             } else if elements_solved == prev_elements_solved {
-                println!("");
                 return false;
             }
             prev_elements_solved = elements_solved;

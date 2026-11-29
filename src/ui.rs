@@ -21,6 +21,9 @@ impl Ui {
     pub fn show(&mut self, ui: &mut egui::Ui, ui_context: &UiContext) {
         self.show_menu_bar(ui, ui_context);
         self.show_central_panel(ui);
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.pending_commands.push(UiCommand::CancelTool);
+        }
     }
 
     fn show_menu_bar(&mut self, ui: &mut egui::Ui, ui_context: &UiContext) {
@@ -67,6 +70,7 @@ impl Ui {
             self.cad_viewport_rect = Some(rect);
 
             self.cad_viewport_input.focused = response.has_focus();
+            let prev_pointer_pos = self.cad_viewport_input.pointer_pos;
             self.cad_viewport_input.pointer_pos = response.hover_pos().map(|pos| {
                 let local = pos - rect.min;
                 Vec2 {
@@ -74,6 +78,18 @@ impl Ui {
                     y: local.y,
                 }
             });
+            if prev_pointer_pos != self.cad_viewport_input.pointer_pos {
+                if let Some(pos) = response.hover_pos() {
+                    self.cad_viewport_input
+                        .pending_events
+                        .push(ViewportEvent::MouseMoved {
+                            position: Vec2 {
+                                x: (pos.x - rect.min.x),
+                                y: (pos.y - rect.min.y),
+                            },
+                        });
+                }
+            }
             self.cad_viewport_input.viewport_size = Vec2 {
                 x: rect.width(),
                 y: rect.height(),
@@ -120,4 +136,5 @@ impl ViewportInput {
 #[derive(Debug)]
 pub enum ViewportEvent {
     Click { position: Vec2 },
+    MouseMoved { position: Vec2 },
 }
