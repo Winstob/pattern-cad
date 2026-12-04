@@ -1,4 +1,4 @@
-use crate::cad::ids::{ElementId, FeatureId};
+use crate::cad::ids::ElementId;
 
 #[derive(Debug, Clone, Copy)]
 pub enum CadTool {
@@ -11,9 +11,8 @@ pub enum CadTool {
 pub enum DrawLineState {
     PickStart,
     PickEnd {
-        feature_id: FeatureId,
-        start_point_id: ElementId,
-        end_point_id: ElementId,
         line_id: ElementId,
+        owns_start_point: bool,
+        owns_end_point: bool,
     },
 }

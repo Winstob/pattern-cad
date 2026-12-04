@@ -104,7 +104,7 @@ impl Renderer {
     pub fn render(
         &mut self,
         window: &Window,
-        pointer_pos: &Option<glam::Vec2>,
+        _pointer_pos: &Option<glam::Vec2>,
     ) -> Option<cad_renderer::RenderOutput> {
         let output = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(output) => output,

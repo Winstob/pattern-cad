@@ -1,7 +1,6 @@
 mod document;
 mod element;
 mod expression;
-mod feature;
 pub mod ids;
 pub mod model;
 pub mod tool;
@@ -61,8 +60,16 @@ impl CadEngine {
             UiCommand::CancelTool => match self.active_tool {
                 CadTool::DrawLine(drawline_state) => match drawline_state {
                     DrawLineState::PickStart => self.active_tool = CadTool::Select,
-                    DrawLineState::PickEnd { feature_id, .. } => {
-                        self.document.as_mut().unwrap().remove_feature(feature_id)?;
+                    DrawLineState::PickEnd { line_id, owns_end_point, .. } => {
+                        let model = self.document.as_mut().unwrap();
+                        if owns_end_point {
+                            let end_point_id = match &model.get_element(line_id)?.def {
+                                ElementDefinition::Line(LineDefinition::Endpoints{start: _, end}) => end,
+                                def => return Err(format!("Couldn't get endpoint from in-progress line element: {def:?}")),
+                            }.clone();
+                            model.remove_element(end_point_id)?;
+                        }
+                        model.remove_element(line_id)?;
                         self.active_tool = CadTool::DrawLine(DrawLineState::PickStart);
                     }
                 },
@@ -87,14 +94,11 @@ impl CadEngine {
                     let world_pos =
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
-                    let feature_id = model.add_feature();
-                    model.add_element(
-                        feature_id,
+                    let _feature_id = model.new_element(
                         ElementDefinition::Point(PointDefinition::Coordinates {
                             x: Expression::Constant(world_pos.x.into()),
                             y: Expression::Constant(world_pos.y.into()),
-                        }),
-                        true,
+                        })
                     )?;
                 }
                 (
@@ -105,80 +109,74 @@ impl CadEngine {
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
 
-                    let feature_id = model.add_feature();
-                    let start_point_id = match self.hovered_element {
-                        Some(selection) => selection,
-                        None => model
-                            .add_element(
-                                feature_id,
+                    let (owns_start_point, start_point_id) = match self.hovered_element {
+                        Some(selection) => (false, selection),
+                        None => (true, model
+                            .new_element(
                                 ElementDefinition::Point(PointDefinition::Coordinates {
                                     x: Expression::Constant(world_pos.x.into()),
                                     y: Expression::Constant(world_pos.y.into()),
                                 }),
-                                true,
-                            )
-                            .expect("Feature should already exist during creation"),
+                            )?),
                     };
                     let line_id = model
-                        .add_element(
-                            feature_id,
+                        .new_element(
                             ElementDefinition::Line(LineDefinition::Endpoints {
                                 start: start_point_id,
                                 end: start_point_id,
                             }),
-                            true,
-                        )
-                        .expect("Feature should already exist during creation");
+                        )?;
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id: feature_id,
-                        start_point_id: start_point_id,
-                        end_point_id: start_point_id,
-                        line_id: line_id,
+                        line_id,
+                        owns_start_point,
+                        owns_end_point: false,
                     });
                 }
                 (
                     CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id,
-                        start_point_id: _,
-                        end_point_id,
                         line_id,
+                        owns_start_point: _,
+                        owns_end_point,
                     }),
                     ViewportEvent::Click { position: _ },
                 ) => {
                     // MouseMoved event handles where to place the line, so we
                     // just have to update the selectability and state here.
-
-                    let _ = model.set_element_selectability(*feature_id, *end_point_id, true); // end_point_id may not be owned by this feature, so drop any errors.
-                    model.set_element_selectability(*feature_id, *line_id, true)?;
+                    if *owns_end_point {
+                        let end_point_id = match &model.get_element(*line_id)?.def {
+                            ElementDefinition::Line(LineDefinition::Endpoints{start: _, end}) => *end,
+                            def => return Err(format!("Couldn't get endpoint from in-progress line element: {def:?}")),
+                        };
+                        model.get_element(end_point_id)?.selectable = true;
+                    }
+                    model.get_element(*line_id)?.selectable = true;
 
                     // start the next line
-                    let feature_id = model.add_feature();
-                    let start_point_id = *end_point_id;
+                    let start_point_id = match &model.get_element(*line_id)?.def {
+                        ElementDefinition::Line(LineDefinition::Endpoints{start: _, end}) => *end,
+                        def => return Err(format!("Couldn't get endpoint from in-progress line element: {def:?}")),
+                    };
                     let line_id = model
-                        .add_element(
-                            feature_id,
+                        .new_element(
                             ElementDefinition::Line(LineDefinition::Endpoints {
                                 start: start_point_id,
                                 end: start_point_id,
-                            }),
-                            false,
+                            })
                         )
                         .expect("Feature should already exist during creation");
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id: feature_id,
-                        start_point_id: start_point_id,
-                        end_point_id: start_point_id,
                         line_id: line_id,
+                        owns_start_point: false,
+                        owns_end_point: false,
                     });
                 }
                 (
                     CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id,
-                        start_point_id,
-                        end_point_id: _,
-                        line_id: _,
+                        line_id,
+                        owns_start_point,
+                        owns_end_point,
                     }),
                     ViewportEvent::MouseMoved { position },
                 ) => {
@@ -186,41 +184,49 @@ impl CadEngine {
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
 
-                    model.remove_elements_except(*feature_id, &[*start_point_id])?;
-                    let end_point_id = match self.hovered_element {
-                        Some(selection) => selection,
-                        None => model
-                            .add_element(
-                                *feature_id,
+                    let (start_point_id, end_point_id) = match &model.get_element(*line_id)?.def {
+                        ElementDefinition::Line(LineDefinition::Endpoints{start, end}) => (*start, *end),
+                        def => return Err(format!("Couldn't get endpoint from in-progress line element: {def:?}")),
+                    };
+                    if *owns_end_point {
+
+                        model.remove_element(end_point_id)?;
+                    }
+                    model.remove_element(*line_id)?;
+
+                    // TODO: maybe instead just update the existing endpoint?
+                    let (owns_end_point, end_point_id) = match self.hovered_element {
+                        Some(selection) => (false, selection),
+                        None => (true, model
+                            .new_element(
                                 ElementDefinition::Point(PointDefinition::Coordinates {
                                     x: Expression::Constant(world_pos.x.into()),
                                     y: Expression::Constant(world_pos.y.into()),
                                 }),
-                                false,
-                            )
-                            .expect("Feature should already exist during creation"),
+                            )?),
                     };
                     let line_id = model
-                        .add_element(
-                            *feature_id,
+                        .new_element(
                             ElementDefinition::Line(LineDefinition::Endpoints {
-                                start: *start_point_id,
+                                start: start_point_id,
                                 end: end_point_id,
                             }),
-                            false,
-                        )
-                        .unwrap();
+                        )?;
+                    if owns_end_point {
+                        model.get_element(end_point_id)?.selectable = false;
+                    }
+                    model.get_element(line_id)?.selectable = false;
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
-                        feature_id: *feature_id,
-                        start_point_id: *start_point_id,
-                        end_point_id: end_point_id,
-                        line_id: line_id,
+                        line_id,
+                        owns_start_point: *owns_start_point,
+                        owns_end_point,
                     });
                 }
                 (_tool, _event) => (),
             }
         }
+        model.regenerate();
         Ok(())
     }
 

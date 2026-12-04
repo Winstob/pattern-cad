@@ -19,6 +19,10 @@ impl CadModel {
         self.points.clear();
         self.lines.clear();
     }
+
+    pub fn element_exists(&self, element_id: ElementId) -> bool {
+        self.points.contains_key(&element_id) || self.lines.contains_key(&element_id)
+    }
 }
 
 pub struct CadModelElement<T> {
