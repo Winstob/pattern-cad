@@ -35,10 +35,7 @@ impl CadDocument {
         id
     }
 
-    pub fn new_element(
-        &mut self,
-        element_def: ElementDefinition,
-    ) -> Result<ElementId, String> {
+    pub fn new_element(&mut self, element_def: ElementDefinition) -> Result<ElementId, String> {
         let element_id = self.allocate_element_id();
         let element = Element {
             id: element_id,
@@ -49,13 +46,9 @@ impl CadDocument {
         Ok(element_id)
     }
 
-    pub fn remove_element(
-        &mut self,
-        element_id: ElementId,
-    ) -> Result<(), String> {
+    pub fn remove_element(&mut self, element_id: ElementId) -> Result<(), String> {
         // TODO: make sure something actually got deleted
-        self.timeline
-            .retain(|element| element.id != element_id);
+        self.timeline.retain(|element| element.id != element_id);
         Ok(())
     }
 
