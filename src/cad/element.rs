@@ -12,6 +12,7 @@ pub struct Element {
 pub enum ElementDefinition {
     Point(PointDefinition),
     Line(LineDefinition),
+    Dummy,
 }
 
 #[derive(Debug, Clone)]

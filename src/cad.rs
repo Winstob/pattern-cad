@@ -1,3 +1,4 @@
+mod action;
 mod document;
 mod element;
 mod expression;
@@ -60,20 +61,9 @@ impl CadEngine {
             UiCommand::CancelTool => match self.active_tool {
                 CadTool::DrawLine(drawline_state) => match drawline_state {
                     DrawLineState::PickStart => self.active_tool = CadTool::Select,
-                    DrawLineState::PickEnd {
-                        line_id,
-                        owns_end_point,
-                        ..
-                    } => {
+                    DrawLineState::PickEnd { .. } => {
                         let model = self.document.as_mut().unwrap();
-                        if owns_end_point {
-                            let end_point_id = match &model.get_element(line_id)?.def {
-                                ElementDefinition::Line(LineDefinition::Endpoints{start: _, end}) => end,
-                                def => return Err(format!("Couldn't get endpoint from in-progress line element: {def:?}")),
-                            }.clone();
-                            model.remove_element(end_point_id)?;
-                        }
-                        model.remove_element(line_id)?;
+                        model.cancel_transaction()?;
                         self.active_tool = CadTool::DrawLine(DrawLineState::PickStart);
                     }
                 },
@@ -113,6 +103,7 @@ impl CadEngine {
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
 
+                    model.begin_transaction()?;
                     let (owns_start_point, start_point_id) = match self.hovered_element {
                         Some(selection) => (false, selection),
                         None => (
@@ -162,8 +153,10 @@ impl CadEngine {
                         model.get_element(end_point_id)?.selectable = true;
                     }
                     model.get_element(*line_id)?.selectable = true;
+                    model.commit_transaction()?;
 
                     // start the next line
+                    model.begin_transaction()?;
                     let start_point_id = match &model.get_element(*line_id)?.def {
                         ElementDefinition::Line(LineDefinition::Endpoints { start: _, end }) => {
                             *end
