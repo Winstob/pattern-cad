@@ -144,36 +144,77 @@ impl CadDocument {
 
     pub fn cancel_transaction(&mut self) -> Result<(), String> {
         if self.in_progress_transaction.is_none() {
-            return Err("No transaction in progress!".to_string());
+            //return Err("No transaction in progress!".to_string());
+            return Ok(());
         }
-        for change in self.in_progress_transaction.take().unwrap().iter().rev() {
-            match (change.0.clone(), change.1.clone()) {
-                (None, Some(curr_element_state)) => {
+        let changes = self.in_progress_transaction.take().unwrap();
+        self.apply_element_changes(changes, true)?;
+        Ok(())
+    }
+
+    fn apply_element_changes(
+        &mut self,
+        changes: Vec<ElementChange>,
+        reverse: bool,
+    ) -> Result<(), String> {
+        let changes_iter: Box<dyn Iterator<Item = ElementChange>> = match reverse {
+            false => Box::new(changes.into_iter()),
+            true => Box::new(changes.into_iter().rev()),
+        };
+        for change in changes_iter {
+            let state_from;
+            let state_to;
+            match reverse {
+                false => {
+                    state_from = change.0;
+                    state_to = change.1;
+                }
+                true => {
+                    state_from = change.1;
+                    state_to = change.0;
+                }
+            }
+            match (state_from, state_to) {
+                (Some(curr_element_state), None) => {
                     if let Some(timeline_idx) = curr_element_state.timeline_position {
                         self.timeline.remove(timeline_idx);
                         self.timeline_position -= 1;
                     }
                 }
-                (Some(prev_element_state), Some(curr_element_state)) => {
+                (Some(curr_element_state), Some(to_element_state)) => {
                     if let Some(timeline_idx) = curr_element_state.timeline_position {
                         self.timeline.remove(timeline_idx);
                         self.timeline_position -= 1;
                     }
-                    if let Some(timeline_idx) = prev_element_state.timeline_position {
-                        self.timeline
-                            .insert(timeline_idx, prev_element_state.element);
+                    if let Some(timeline_idx) = to_element_state.timeline_position {
+                        self.timeline.insert(timeline_idx, to_element_state.element);
                         self.timeline_position += 1;
                     }
                 }
-                (Some(prev_element_state), None) => {
-                    if let Some(timeline_idx) = prev_element_state.timeline_position {
-                        self.timeline
-                            .insert(timeline_idx, prev_element_state.element);
+                (None, Some(to_element_state)) => {
+                    if let Some(timeline_idx) = to_element_state.timeline_position {
+                        self.timeline.insert(timeline_idx, to_element_state.element);
                         self.timeline_position += 1;
                     }
                 }
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    pub fn undo_transaction(&mut self) -> Result<(), String> {
+        if let Some(transaction) = self.transaction_history.pop() {
+            self.apply_element_changes(transaction.clone(), true)?;
+            self.transaction_future.push(transaction);
+        }
+        Ok(())
+    }
+
+    pub fn redo_transaction(&mut self) -> Result<(), String> {
+        if let Some(transaction) = self.transaction_future.pop() {
+            self.apply_element_changes(transaction.clone(), false)?;
+            self.transaction_history.push(transaction);
         }
         Ok(())
     }

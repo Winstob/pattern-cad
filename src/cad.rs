@@ -69,6 +69,20 @@ impl CadEngine {
                 },
                 _ => self.active_tool = CadTool::Select,
             },
+            UiCommand::Undo => {
+                if let Some(model) = self.document.as_mut() {
+                    model.cancel_transaction()?;
+                    model.undo_transaction()?;
+                    self.active_tool = CadTool::Select;
+                }
+            }
+            UiCommand::Redo => {
+                if let Some(model) = self.document.as_mut() {
+                    model.cancel_transaction()?;
+                    model.redo_transaction()?;
+                    self.active_tool = CadTool::Select;
+                }
+            }
         }
         Ok(())
     }

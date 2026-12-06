@@ -24,6 +24,12 @@ impl Ui {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.pending_commands.push(UiCommand::CancelTool);
         }
+        if ui.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Z)) {
+            self.pending_commands.push(UiCommand::Undo);
+        }
+        if ui.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Y)) {
+            self.pending_commands.push(UiCommand::Redo);
+        }
     }
 
     fn show_menu_bar(&mut self, ui: &mut egui::Ui, ui_context: &UiContext) {
@@ -57,6 +63,14 @@ impl Ui {
                         }
                     });
                 });
+                /*
+                if ui.button("Undo").clicked() {
+                    self.pending_commands.push(UiCommand::Undo);
+                }
+                if ui.button("Redo").clicked() {
+                    self.pending_commands.push(UiCommand::Redo);
+                }
+                */
             });
         });
     }

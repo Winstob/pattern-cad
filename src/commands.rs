@@ -6,4 +6,6 @@ pub enum UiCommand {
     OpenDocument,
     SelectTool { tool: CadTool },
     CancelTool,
+    Undo,
+    Redo,
 }
