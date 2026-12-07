@@ -20,9 +20,9 @@ pub struct CadDocument {
     next_element_id: ElementId,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ElementChange(Option<ElementState>, Option<ElementState>); // (old, new)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ElementState {
     timeline_position: Option<usize>,
     element: Element,
@@ -136,8 +136,9 @@ impl CadDocument {
         if self.in_progress_transaction.is_none() {
             return Err("No transaction in progress!".to_string());
         }
-        self.transaction_history
-            .push(self.in_progress_transaction.take().unwrap());
+        let mut curr_transaction = self.in_progress_transaction.take().unwrap();
+        curr_transaction.retain(|element_change| element_change.0 != element_change.1);
+        self.transaction_history.push(curr_transaction);
         self.transaction_future.clear();
         Ok(())
     }
