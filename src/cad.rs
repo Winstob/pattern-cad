@@ -102,12 +102,14 @@ impl CadEngine {
                     let world_pos =
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
+                    model.begin_transaction()?;
                     let _feature_id = model.new_element(ElementDefinition::Point(
                         PointDefinition::Coordinates {
                             x: Expression::Constant(world_pos.x.into()),
                             y: Expression::Constant(world_pos.y.into()),
                         },
                     ))?;
+                    model.commit_transaction()?;
                 }
                 (
                     CadTool::DrawLine(DrawLineState::PickStart),
