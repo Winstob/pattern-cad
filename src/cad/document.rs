@@ -6,6 +6,7 @@ use crate::cad::element::{Element, ElementDefinition};
 use crate::cad::ids::*;
 use crate::cad::model::{CadModelElement, CadModelLine, CadModelPoint};
 use glam::*;
+use std::collections::HashSet;
 
 pub struct CadDocument {
     model: CadModel,
@@ -18,6 +19,7 @@ pub struct CadDocument {
     transaction_future: Vec<Vec<ElementChange>>,
 
     next_element_id: ElementId,
+    freed_element_ids: HashSet<ElementId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,7 @@ impl CadDocument {
             transaction_history: Vec::new(),
             transaction_future: Vec::new(),
             next_element_id: ElementId(0),
+            freed_element_ids: HashSet::new(),
         }
     }
 
@@ -46,9 +49,36 @@ impl CadDocument {
     }
 
     fn allocate_element_id(&mut self) -> ElementId {
-        let id = self.next_element_id;
-        self.next_element_id = ElementId(self.next_element_id.0 + 1);
+        let id: ElementId;
+        if let Some(found_val) = self.freed_element_ids.iter().next() {
+            let found_val = found_val.clone();
+            id = self.freed_element_ids.take(&found_val).unwrap();
+        } else {
+            id = self.next_element_id;
+            self.next_element_id = ElementId(self.next_element_id.0 + 1);
+        }
+        println!("Allocated Element ID {id:?}");
         id
+    }
+
+    fn free_element_id(&mut self, element_id: ElementId) -> Result<(), String> {
+        if element_id >= self.next_element_id || self.freed_element_ids.contains(&element_id) {
+            return Err(format!(
+                "Element ID {element_id:?} not allocated, so can't be freed"
+            ));
+        } else {
+            self.freed_element_ids.insert(element_id);
+            Ok(())
+        }
+    }
+
+    fn unfree_element_id(&mut self, element_id: ElementId) -> Result<(), String> {
+        // sounds dumb, because it probably is. allocate a specific element ID.
+        if self.freed_element_ids.remove(&element_id) {
+            Ok(())
+        } else {
+            return Err(format!("Element ID {element_id:?} already allocated!"));
+        }
     }
 
     pub fn begin_transaction(&mut self) -> Result<(), String> {
@@ -65,13 +95,13 @@ impl CadDocument {
         if self.in_progress_transaction.is_none() {
             return Err("No transaction in progress!".to_string());
         }
-        let transaction = &mut self.in_progress_transaction.as_mut().unwrap();
         match action {
             Action::CreateElement(element) => {
                 self.timeline
                     .insert(self.timeline_position, element.clone());
 
                 // no coalescing to be done for creations
+                let transaction = &mut self.in_progress_transaction.as_mut().unwrap();
                 transaction.push(ElementChange(
                     None,
                     Some(ElementState {
@@ -93,6 +123,7 @@ impl CadDocument {
                     if self.timeline[timeline_idx].id == element_id {
                         found_timeline_idx = Some(timeline_idx);
                         deleted_element = self.timeline[timeline_idx].clone();
+                        self.free_element_id(element_id)?;
                         self.timeline.remove(timeline_idx);
                         break;
                     }
@@ -105,6 +136,7 @@ impl CadDocument {
                 let timeline_idx = found_timeline_idx.unwrap();
 
                 // coalesce
+                let transaction = &mut self.in_progress_transaction.as_mut().unwrap();
                 let mut found_action_idx = None;
                 for action_idx in (0..transaction.len()).rev() {
                     if let Some(element_state) = &mut transaction[action_idx].1 {
@@ -178,22 +210,26 @@ impl CadDocument {
             match (state_from, state_to) {
                 (Some(curr_element_state), None) => {
                     if let Some(timeline_idx) = curr_element_state.timeline_position {
+                        self.free_element_id(curr_element_state.element.id)?;
                         self.timeline.remove(timeline_idx);
                         self.timeline_position -= 1;
                     }
                 }
                 (Some(curr_element_state), Some(to_element_state)) => {
                     if let Some(timeline_idx) = curr_element_state.timeline_position {
+                        self.free_element_id(curr_element_state.element.id)?;
                         self.timeline.remove(timeline_idx);
                         self.timeline_position -= 1;
                     }
                     if let Some(timeline_idx) = to_element_state.timeline_position {
+                        self.unfree_element_id(to_element_state.element.id)?;
                         self.timeline.insert(timeline_idx, to_element_state.element);
                         self.timeline_position += 1;
                     }
                 }
                 (None, Some(to_element_state)) => {
                     if let Some(timeline_idx) = to_element_state.timeline_position {
+                        self.unfree_element_id(to_element_state.element.id)?;
                         self.timeline.insert(timeline_idx, to_element_state.element);
                         self.timeline_position += 1;
                     }
