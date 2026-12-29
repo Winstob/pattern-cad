@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expression {
     Constant(f64),
@@ -10,6 +12,22 @@ pub enum Expression {
 }
 
 impl Expression {
+    pub fn solve(&self, variables: &HashMap<usize, f64>) -> Result<f64, String> {
+        match &self {
+            Self::Constant(val) => Ok(*val),
+            Self::Variable(var_id) => {
+                if let Some(val) = variables.get(var_id) {
+                    Ok(*val)
+                } else {
+                    Err("Variable {var_id} not resolved!".to_owned())
+                }
+            }
+            Self::Add(left, right) => Ok(left.solve(variables)? + right.solve(variables)?),
+            Self::Subtract(left, right) => Ok(left.solve(variables)? - right.solve(variables)?),
+            Self::Multiply(left, right) => Ok(left.solve(variables)? * right.solve(variables)?),
+        }
+    }
+
     pub fn partial_derivative(&self, target: usize) -> Expression {
         match &self {
             Self::Constant(_) => Self::Constant(0f64),
@@ -104,14 +122,37 @@ mod tests {
     fn expression_format() {
         let expr = Expression::Add(
             Box::new(Expression::Multiply(
-                    Box::new(Expression::Subtract(
-                        Box::new(Expression::Constant(4f64)),
-                        Box::new(Expression::Variable(0)),
-                    )),
-                    Box::new(Expression::Constant(4f64))),
-            ),
-            Box::new(Expression::Variable(1)));
+                Box::new(Expression::Subtract(
+                    Box::new(Expression::Constant(4.)),
+                    Box::new(Expression::Variable(0)),
+                )),
+                Box::new(Expression::Constant(4.)),
+            )),
+            Box::new(Expression::Variable(1)),
+        );
         println!("{expr}");
         println!("{}", expr.partial_derivative(0));
+    }
+
+    #[test]
+    fn solve() {
+        let expr = Expression::Multiply(
+            Box::new(Expression::Variable(0)),
+            Box::new(Expression::Variable(0)),
+        );
+        assert_eq!(expr.solve(&HashMap::from([(0, 10.)])), Ok(100.));
+
+        let expr = Expression::Add(
+            Box::new(Expression::Multiply(
+                Box::new(Expression::Subtract(
+                    Box::new(Expression::Constant(4.)),
+                    Box::new(Expression::Variable(0)),
+                )),
+                Box::new(Expression::Constant(4.)),
+            )),
+            Box::new(Expression::Variable(1)),
+        );
+        assert_eq!(expr.solve(&HashMap::from([(0, 2.), (1, 1.)])), Ok(9.));
+        assert_eq!(expr.solve(&HashMap::from([(0, 2.), (1, 4.)])), Ok(12.));
     }
 }
