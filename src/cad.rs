@@ -1,4 +1,5 @@
 mod action;
+mod constraint_solver;
 mod document;
 mod element;
 mod expression;
@@ -203,7 +204,7 @@ impl CadEngine {
                         owns_end_point,
                     }),
                     ViewportEvent::MouseMoved { position },
-                ) => {
+                ) => 'arm: {
                     let world_pos =
                         self.view
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
@@ -218,14 +219,18 @@ impl CadEngine {
                             ));
                         }
                     };
-                    if *owns_end_point {
-                        model.remove_element(end_point_id)?;
-                    }
-                    model.remove_element(*line_id)?;
 
-                    // TODO: maybe instead just update the existing endpoint?
-                    let (owns_end_point, end_point_id) = match self.hovered_element {
-                        Some(selection) => (false, selection),
+                    let (owns_end_point_new, end_point_id_new) = match self.hovered_element {
+                        Some(selection) => {
+                            // don't do anything unless the new endpoint is a Point
+                            if let Ok(element) = model.get_element(selection)
+                                && matches!(element.def, ElementDefinition::Point(..))
+                            {
+                                (false, selection)
+                            } else {
+                                break 'arm;
+                            }
+                        },
                         None => (
                             true,
                             model.new_element(ElementDefinition::Point(
@@ -236,26 +241,32 @@ impl CadEngine {
                             ))?,
                         ),
                     };
+
+                    if *owns_end_point {
+                        model.remove_element(end_point_id)?;
+                    }
+                    model.remove_element(*line_id)?;
+
                     let line_id =
                         model.new_element(ElementDefinition::Line(LineDefinition::Endpoints {
                             start: start_point_id,
-                            end: end_point_id,
+                            end: end_point_id_new,
                         }))?;
-                    if owns_end_point {
-                        model.get_element(end_point_id)?.selectable = false;
+                    if owns_end_point_new {
+                        model.get_element(end_point_id_new)?.selectable = false;
                     }
                     model.get_element(line_id)?.selectable = false;
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
                         line_id,
                         owns_start_point: *owns_start_point,
-                        owns_end_point,
+                        owns_end_point: owns_end_point_new,
                     });
                 }
                 (_tool, _event) => (),
             }
         }
-        model.regenerate();
+        model.regenerate()?;
         Ok(())
     }
 

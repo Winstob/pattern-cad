@@ -19,7 +19,7 @@ impl Expression {
                 if let Some(val) = variables.get(var_id) {
                     Ok(*val)
                 } else {
-                    Err("Variable {var_id} not resolved!".to_owned())
+                    Err(format!("Variable {var_id} not resolved!").to_owned())
                 }
             }
             Self::Add(left, right) => Ok(left.solve(variables)? + right.solve(variables)?),

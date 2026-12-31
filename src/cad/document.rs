@@ -1,3 +1,4 @@
+use super::constraint_solver::ConstraintSolver;
 use super::element::{LineDefinition, PointDefinition};
 use super::expression::Expression;
 use super::model::CadModel;
@@ -6,6 +7,7 @@ use crate::cad::element::{Element, ElementDefinition};
 use crate::cad::ids::*;
 use crate::cad::model::{CadModelElement, CadModelLine, CadModelPoint};
 use glam::*;
+use std::collections::HashMap;
 use std::collections::HashSet;
 
 pub struct CadDocument {
@@ -135,28 +137,14 @@ impl CadDocument {
                 }
                 let timeline_idx = found_timeline_idx.unwrap();
 
-                // coalesce
                 let transaction = &mut self.in_progress_transaction.as_mut().unwrap();
-                let mut found_action_idx = None;
-                for action_idx in (0..transaction.len()).rev() {
-                    if let Some(element_state) = &mut transaction[action_idx].1 {
-                        if element_state.element.id == element_id {
-                            found_action_idx = Some(action_idx);
-                            break;
-                        }
-                    }
-                }
-                if let Some(action_idx) = found_action_idx {
-                    transaction[action_idx].1 = None;
-                } else {
-                    transaction.push(ElementChange(
-                        Some(ElementState {
-                            timeline_position: Some(timeline_idx),
-                            element: deleted_element,
-                        }),
-                        None,
-                    ));
-                }
+                transaction.push(ElementChange(
+                    Some(ElementState {
+                        timeline_position: Some(timeline_idx),
+                        element: deleted_element,
+                    }),
+                    None,
+                ));
 
                 self.timeline_position -= 1;
             }
@@ -283,100 +271,131 @@ impl CadDocument {
         Err(format!("ElementId {element_id:?} not found!"))
     }
 
-    pub fn regenerate(&mut self) -> bool {
+    pub fn regenerate(&mut self) -> Result<(), String> {
         // regenerate model with resolved coordinates from feature history
         self.model.clear();
-        let mut prev_elements_solved = 0;
-        loop {
-            let mut num_elements: usize = 0;
-            let mut elements_solved: usize = 0;
-            for element in self.timeline.clone().iter() {
-                num_elements += 1;
-                if self.resolve_element(element) {
-                    elements_solved += 1;
+        let mut subelement_to_var_id = HashMap::<ElementId, HashMap<String, usize>>::new();
+        let mut variable_inits = Vec::<f64>::new();
+        let mut equations = Vec::<Expression>::new();
+        // do points first
+        for element in self
+            .timeline
+            .iter()
+            .filter(|&element| matches!(element.def, ElementDefinition::Point(..)))
+        {
+            let element_map = subelement_to_var_id
+                .entry(element.id)
+                .or_insert(HashMap::new());
+            match &element.def {
+                ElementDefinition::Point(PointDefinition::Coordinates { x, y }) => {
+                    // TODO: maybe we should remove the PointDefinition stuff
+                    // entirely? i feel like the expression stuff should be
+                    // reserved for the constraints only.
+                    element_map.insert("x".to_owned(), variable_inits.len());
+                    variable_inits.push(x.solve(&HashMap::default())?);
+                    element_map.insert("y".to_owned(), variable_inits.len());
+                    variable_inits.push(y.solve(&HashMap::default())?);
                 }
+                _ => panic!("Should only reach Point arm!"),
             }
-            if elements_solved == num_elements {
-                return true;
-            } else if elements_solved == prev_elements_solved {
-                return false;
-            }
-            prev_elements_solved = elements_solved;
         }
-    }
+        // then do lines
+        for element in self
+            .timeline
+            .iter()
+            .filter(|&element| matches!(element.def, ElementDefinition::Line(..)))
+        {
+            match &element.def {
+                ElementDefinition::Line(LineDefinition::Endpoints { start, end }) => {
+                    let x_start_var_id = *subelement_to_var_id.get(start).unwrap().get("x").unwrap();
+                    let y_start_var_id = *subelement_to_var_id.get(start).unwrap().get("y").unwrap();
+                    let x_end_var_id = *subelement_to_var_id.get(end).unwrap().get("x").unwrap();
+                    let y_end_var_id = *subelement_to_var_id.get(end).unwrap().get("y").unwrap();
+                    let x_dist = variable_inits[x_end_var_id] - variable_inits[x_start_var_id];
+                    let y_dist = variable_inits[y_end_var_id] - variable_inits[y_start_var_id];
+                    let element_map = subelement_to_var_id
+                        .entry(element.id)
+                        .or_insert(HashMap::new());
+                    element_map.insert("length".to_owned(), variable_inits.len());
+                    variable_inits.push((x_dist * x_dist + y_dist * y_dist).sqrt());
+                    let len_var_id = variable_inits.len()-1;
+                    equations.push(Expression::Subtract(
+                        Box::new(Expression::Add(
+                            Box::new(Expression::Multiply(
+                                Box::new(Expression::Subtract(
+                                    Box::new(Expression::Variable(x_end_var_id)),
+                                    Box::new(Expression::Variable(x_start_var_id)),
+                                )),
+                                Box::new(Expression::Subtract(
+                                    Box::new(Expression::Variable(x_end_var_id)),
+                                    Box::new(Expression::Variable(x_start_var_id)),
+                                )),
+                            )),
+                            Box::new(Expression::Multiply(
+                                Box::new(Expression::Subtract(
+                                    Box::new(Expression::Variable(y_end_var_id)),
+                                    Box::new(Expression::Variable(y_start_var_id)),
+                                )),
+                                Box::new(Expression::Subtract(
+                                    Box::new(Expression::Variable(y_end_var_id)),
+                                    Box::new(Expression::Variable(y_start_var_id)),
+                                )),
+                            )),
+                        )),
+                        Box::new(Expression::Multiply(
+                            Box::new(Expression::Variable(len_var_id)),
+                            Box::new(Expression::Variable(len_var_id)),
+                        )),
+                    ));
+                }
+                _ => panic!("Should only reach Line arm!"),
+            }
+        }
+        let mut constraint_solver = ConstraintSolver::new(equations, variable_inits);
+        let vars_solved = constraint_solver.solve()?;
+        // TODO: is there a way to do this safely without cloning?
+        for element in self.timeline.iter() {
+            match &element.def {
+                ElementDefinition::Point(_def) => {
+                    let x = vars_solved[*subelement_to_var_id.get(&element.id).unwrap().get("x").unwrap()];
+                    let y = vars_solved[*subelement_to_var_id.get(&element.id).unwrap().get("y").unwrap()];
 
-    /// Given a Cad element, resolve its final coordinates and store
-    /// it in the CadModel. If the required information cannot be derived,
-    /// return false. Otherwise if successful, return true.
-    fn resolve_element(&mut self, element: &Element) -> bool {
-        if self.model.element_exists(element.id) {
-            return true;
-        }
-        match &element.def {
-            ElementDefinition::Dummy => {}
-            ElementDefinition::Point(definition) => {
-                let x: f32;
-                let y: f32;
-                match definition {
-                    PointDefinition::Coordinates { x: raw_x, y: raw_y } => {
-                        match Self::evaluate_expression(&raw_x) {
-                            Some(val) => x = val as f32,
-                            None => return false,
-                        };
-                        match Self::evaluate_expression(&raw_y) {
-                            Some(val) => y = val as f32,
-                            None => return false,
-                        };
-                    }
-                }
-                self.model.points.insert(
-                    element.id,
-                    CadModelElement {
-                        element: CadModelPoint {
-                            location: Vec2 { x, y },
+                    self.model.points.insert(
+                        element.id,
+                        CadModelElement {
+                            element: CadModelPoint {
+                                location: Vec2 { x: x as f32, y: y as f32 },
+                            },
+                            selectable: element.selectable,
                         },
-                        selectable: element.selectable,
-                    },
-                );
-            }
-            ElementDefinition::Line(definition) => {
-                let start: Vec2;
-                let end: Vec2;
-                match definition {
-                    LineDefinition::Endpoints {
-                        start: raw_start_id,
-                        end: raw_end_id,
-                    } => {
-                        if let Some(start_raw) = self.model.points.get(&raw_start_id) {
-                            start = start_raw.element.location
-                        } else {
-                            return false;
-                        }
-                        if let Some(end_raw) = self.model.points.get(&raw_end_id) {
-                            end = end_raw.element.location
-                        } else {
-                            return false;
+                    );
+                }
+                ElementDefinition::Line(def) => {
+                    let start: Vec2;
+                    let end: Vec2;
+                    match def {
+                        LineDefinition::Endpoints {
+                            start: raw_start_id,
+                            end: raw_end_id,
+                        } => {
+                            start = self.model.points.get(&raw_start_id).unwrap().element.location;
+                            end = self.model.points.get(&raw_end_id).unwrap().element.location;
                         }
                     }
-                }
-                self.model.lines.insert(
-                    element.id,
-                    CadModelElement {
-                        element: CadModelLine {
-                            start: start,
-                            end: end,
+                    self.model.lines.insert(
+                        element.id,
+                        CadModelElement {
+                            element: CadModelLine {
+                                start: start,
+                                end: end,
+                            },
+                            selectable: element.selectable,
                         },
-                        selectable: element.selectable,
-                    },
-                );
+                    );
+                }
+                _ => (),
             }
         }
-        return true;
-    }
-
-    fn evaluate_expression(expression: &Expression) -> Option<f64> {
-        match expression {
-            Expression::Constant(val) => Some(*val),
-        }
+        Ok(())
     }
 }
