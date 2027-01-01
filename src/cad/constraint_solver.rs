@@ -1,11 +1,13 @@
 use super::expression::Expression;
+use crate::cad::ElementId;
 use levenberg_marquardt::*;
 use nalgebra::{DMatrix, DVector, Dyn, Owned};
 use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct ConstraintSolver {
-    problem: ConstraintSolverProblem,
+    subelement_var_id_map: HashMap<ElementId, HashMap<String, usize>>,
+    variable_data: Vec<f64>,
 }
 
 #[derive(Default, Clone)]
@@ -16,18 +18,52 @@ struct ConstraintSolverProblem {
 }
 
 impl ConstraintSolver {
-    pub fn new(equations: Vec<Expression>, parameters: Vec<f64>) -> Self {
-        let mut problem = ConstraintSolverProblem {
-            equations: equations,
-            parameters: DVector::<f64>::from_element(parameters.len(), 0.),
-            variables: HashMap::default(),
-        };
-        problem.set_params(&parameters.into());
-        Self { problem }
+    pub fn new() -> Self {
+        Self {
+            subelement_var_id_map: HashMap::default(),
+            variable_data: Vec::default(),
+        }
     }
 
-    pub fn solve(&mut self) -> Result<Vec<f64>, String> {
-        let (result, report) = LevenbergMarquardt::new().minimize(self.problem.clone());
+    pub fn add_variable(&mut self, element_id: ElementId, subelement: &str, value: f64) -> usize {
+        let element_map = self
+            .subelement_var_id_map
+            .entry(element_id)
+            .or_insert(HashMap::new());
+        let var_id = self.variable_data.len();
+        element_map.insert(subelement.to_owned(), var_id);
+        self.variable_data.push(value);
+        var_id
+    }
+
+    pub fn get_variable(&self, element_id: ElementId, subelement: &str) -> Result<usize, String> {
+        match self.subelement_var_id_map.get(&element_id) {
+            Some(element_map) => match element_map.get(subelement) {
+                Some(var_id) => Ok(*var_id),
+                None => Err(format!(
+                    "Subelement \"{subelement}\" not found in element {element_id}!"
+                )
+                .to_owned()),
+            },
+            None => Err(format!("Element {element_id} not found in variables list!").to_owned()),
+        }
+    }
+
+    pub fn get_variable_value(&self, var_id: usize) -> Result<f64, String> {
+        match self.variable_data.get(var_id) {
+            Some(&value) => Ok(value),
+            None => Err("Variable {var_id} not found!".to_owned()),
+        }
+    }
+
+    pub fn solve(&mut self, equations: Vec<Expression>) -> Result<(), String> {
+        let mut problem = ConstraintSolverProblem {
+            equations: equations,
+            parameters: self.variable_data.clone().into(),
+            variables: HashMap::default(),
+        };
+        problem.set_params(&self.variable_data.clone().into());
+        let (result, report) = LevenbergMarquardt::new().minimize(problem);
         if !report.termination.was_successful()
             && report.termination != TerminationReason::NoResiduals
             && report.termination != TerminationReason::NoParameters
@@ -38,7 +74,8 @@ impl ConstraintSolver {
             )
             .to_owned());
         }
-        Ok(result.get_params())
+        self.variable_data = result.get_params();
+        Ok(())
     }
 }
 

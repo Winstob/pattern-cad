@@ -255,7 +255,6 @@ impl CadDocument {
     }
 
     pub fn remove_element(&mut self, element_id: ElementId) -> Result<(), String> {
-        // TODO: make sure something actually got deleted
         //self.timeline.retain(|element| element.id != element_id);
         self.apply_action(Action::DeleteElement(element_id))?;
         Ok(())
@@ -273,53 +272,31 @@ impl CadDocument {
     pub fn regenerate(&mut self) -> Result<(), String> {
         // regenerate model with resolved coordinates from feature history
         self.model.clear();
-        let mut subelement_to_var_id = HashMap::<ElementId, HashMap<String, usize>>::new();
-        let mut variable_inits = Vec::<f64>::new();
+        let mut constraint_solver = ConstraintSolver::new();
         let mut equations = Vec::<Expression>::new();
-        // do points first
-        for element in self
-            .timeline
-            .iter()
-            .filter(|&element| matches!(element.def, ElementDefinition::Point(..)))
-        {
-            let element_map = subelement_to_var_id
-                .entry(element.id)
-                .or_insert(HashMap::new());
+        // this loop should work because element in the timeline should not depend on future
+        // elements. so we should be able to just make anything, as long as its in timeline order.
+        for element in self.timeline.iter() {
             match &element.def {
                 ElementDefinition::Point(x, y) => {
-                    // TODO: maybe we should remove the PointDefinition stuff
-                    // entirely? i feel like the expression stuff should be
-                    // reserved for the constraints only.
-                    element_map.insert("x".to_owned(), variable_inits.len());
-                    variable_inits.push(x.solve(&HashMap::default())?);
-                    element_map.insert("y".to_owned(), variable_inits.len());
-                    variable_inits.push(y.solve(&HashMap::default())?);
+                    constraint_solver.add_variable(element.id, "x", x.solve(&HashMap::default())?);
+                    constraint_solver.add_variable(element.id, "y", y.solve(&HashMap::default())?);
                 }
-                _ => panic!("Should only reach Point arm!"),
-            }
-        }
-        // then do lines
-        for element in self
-            .timeline
-            .iter()
-            .filter(|&element| matches!(element.def, ElementDefinition::Line(..)))
-        {
-            match &element.def {
+
                 ElementDefinition::Line(start, end) => {
-                    let x_start_var_id =
-                        *subelement_to_var_id.get(start).unwrap().get("x").unwrap();
-                    let y_start_var_id =
-                        *subelement_to_var_id.get(start).unwrap().get("y").unwrap();
-                    let x_end_var_id = *subelement_to_var_id.get(end).unwrap().get("x").unwrap();
-                    let y_end_var_id = *subelement_to_var_id.get(end).unwrap().get("y").unwrap();
-                    let x_dist = variable_inits[x_end_var_id] - variable_inits[x_start_var_id];
-                    let y_dist = variable_inits[y_end_var_id] - variable_inits[y_start_var_id];
-                    let element_map = subelement_to_var_id
-                        .entry(element.id)
-                        .or_insert(HashMap::new());
-                    element_map.insert("length".to_owned(), variable_inits.len());
-                    variable_inits.push((x_dist * x_dist + y_dist * y_dist).sqrt());
-                    let len_var_id = variable_inits.len() - 1;
+                    let x_start_var_id = constraint_solver.get_variable(*start, "x")?;
+                    let y_start_var_id = constraint_solver.get_variable(*start, "y")?;
+                    let x_end_var_id = constraint_solver.get_variable(*end, "x")?;
+                    let y_end_var_id = constraint_solver.get_variable(*end, "y")?;
+                    let x_dist = constraint_solver.get_variable_value(x_end_var_id)?
+                        - constraint_solver.get_variable_value(x_start_var_id)?;
+                    let y_dist = constraint_solver.get_variable_value(y_end_var_id)?
+                        - constraint_solver.get_variable_value(y_start_var_id)?;
+                    let len_var_id = constraint_solver.add_variable(
+                        element.id,
+                        "length",
+                        (x_dist * x_dist + y_dist * y_dist).sqrt(),
+                    );
                     equations.push(Expression::Subtract(
                         Box::new(Expression::Add(
                             Box::new(Expression::Multiply(
@@ -349,47 +326,30 @@ impl CadDocument {
                         )),
                     ));
                 }
-                _ => panic!("Should only reach Line arm!"),
-            }
-        }
-        // should be able to do everything in this loop actually?
-        for element in self.timeline.iter() {
-            match element.def {
+
                 ElementDefinition::EqualLengthConstraint(first, second) => {
-                    let first_var_id = *subelement_to_var_id
-                        .get(&first)
-                        .unwrap()
-                        .get("length")
-                        .unwrap();
-                    let second_var_id = *subelement_to_var_id
-                        .get(&second)
-                        .unwrap()
-                        .get("length")
-                        .unwrap();
+                    let first_var_id = constraint_solver.get_variable(*first, "length")?;
+                    let second_var_id = constraint_solver.get_variable(*second, "length")?;
                     equations.push(Expression::Subtract(
                         Box::new(Expression::Variable(first_var_id)),
                         Box::new(Expression::Variable(second_var_id)),
                     ));
                 }
-                _ => (),
+
+                ElementDefinition::Dummy => {
+                    return Err("Dummy element should never be constructed!".to_owned());
+                }
             }
         }
-        let mut constraint_solver = ConstraintSolver::new(equations, variable_inits);
-        let vars_solved = constraint_solver.solve()?;
-        // TODO: is there a way to do this safely without cloning?
+
+        constraint_solver.solve(equations)?;
         for element in self.timeline.iter() {
             match &element.def {
                 ElementDefinition::Point(..) => {
-                    let x = vars_solved[*subelement_to_var_id
-                        .get(&element.id)
-                        .unwrap()
-                        .get("x")
-                        .unwrap()];
-                    let y = vars_solved[*subelement_to_var_id
-                        .get(&element.id)
-                        .unwrap()
-                        .get("y")
-                        .unwrap()];
+                    let x = constraint_solver
+                        .get_variable_value(constraint_solver.get_variable(element.id, "x")?)?;
+                    let y = constraint_solver
+                        .get_variable_value(constraint_solver.get_variable(element.id, "y")?)?;
 
                     self.model.points.insert(
                         element.id,
