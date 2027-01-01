@@ -28,10 +28,15 @@ impl ConstraintSolver {
 
     pub fn solve(&mut self) -> Result<Vec<f64>, String> {
         let (result, report) = LevenbergMarquardt::new().minimize(self.problem.clone());
-        if !report.termination.was_successful() &&
-            report.termination != TerminationReason::NoResiduals &&
-            report.termination != TerminationReason::NoParameters {
-            return Err(format!("Could not solve constraints! Termination Reason: {:?}", report.termination).to_owned());
+        if !report.termination.was_successful()
+            && report.termination != TerminationReason::NoResiduals
+            && report.termination != TerminationReason::NoParameters
+        {
+            return Err(format!(
+                "Could not solve constraints! Termination Reason: {:?}",
+                report.termination
+            )
+            .to_owned());
         }
         Ok(result.get_params())
     }

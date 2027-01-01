@@ -1,5 +1,4 @@
-use crate::cad::tool::CadTool;
-use crate::cad::tool::DrawLineState;
+use crate::cad::tool::*;
 use crate::commands::UiCommand;
 use glam::*;
 
@@ -59,6 +58,21 @@ impl Ui {
                         {
                             self.pending_commands.push(UiCommand::SelectTool {
                                 tool: CadTool::DrawLine(DrawLineState::PickStart),
+                            });
+                        }
+                    });
+                    ui.menu_button("Constraint", |ui| {
+                        if ui
+                            .add_enabled(
+                                ui_context.model_available,
+                                egui::Button::new("Equal Length"),
+                            )
+                            .clicked()
+                        {
+                            self.pending_commands.push(UiCommand::SelectTool {
+                                tool: CadTool::EqualLengthConstraint(
+                                    EqualLengthConstraintState::PickStart,
+                                ),
                             });
                         }
                     });

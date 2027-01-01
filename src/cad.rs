@@ -15,7 +15,7 @@ use crate::ui::{ViewportEvent, ViewportInput};
 use document::CadDocument;
 use element::{ElementDefinition, LineDefinition, PointDefinition};
 use expression::Expression;
-use tool::{CadTool, DrawLineState};
+use tool::*;
 use view::CadView;
 
 pub struct CadEngine {
@@ -230,7 +230,7 @@ impl CadEngine {
                             } else {
                                 break 'arm;
                             }
-                        },
+                        }
                         None => (
                             true,
                             model.new_element(ElementDefinition::Point(
@@ -262,6 +262,53 @@ impl CadEngine {
                         owns_start_point: *owns_start_point,
                         owns_end_point: owns_end_point_new,
                     });
+                }
+                (
+                    CadTool::EqualLengthConstraint(EqualLengthConstraintState::PickStart),
+                    ViewportEvent::Click { position: _ },
+                ) => match self.hovered_element {
+                    Some(selection) => {
+                        if let Ok(element) = model.get_element(selection)
+                            && matches!(element.def, ElementDefinition::Line(..))
+                        {
+                            self.active_tool = CadTool::EqualLengthConstraint(
+                                EqualLengthConstraintState::PickEnd {
+                                    start_element_id: element.id,
+                                },
+                            );
+                        }
+                    }
+                    _ => (),
+                },
+                (
+                    CadTool::EqualLengthConstraint(EqualLengthConstraintState::PickEnd {
+                        start_element_id,
+                    }),
+                    ViewportEvent::Click { position: _ },
+                ) => {
+                    let end_element_id_opt = match self.hovered_element {
+                        Some(selection) => {
+                            if let Ok(element) = model.get_element(selection)
+                                && matches!(element.def, ElementDefinition::Line(..))
+                                && element.id != *start_element_id
+                            {
+                                Some(element.id)
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some(end_element_id) = end_element_id_opt {
+                        model.begin_transaction()?;
+                        model.new_element(ElementDefinition::EqualLengthConstraint(
+                            *start_element_id,
+                            end_element_id,
+                        ))?;
+                        model.commit_transaction()?;
+                        self.active_tool =
+                            CadTool::EqualLengthConstraint(EqualLengthConstraintState::PickStart);
+                    }
                 }
                 (_tool, _event) => (),
             }

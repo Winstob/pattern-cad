@@ -307,8 +307,10 @@ impl CadDocument {
         {
             match &element.def {
                 ElementDefinition::Line(LineDefinition::Endpoints { start, end }) => {
-                    let x_start_var_id = *subelement_to_var_id.get(start).unwrap().get("x").unwrap();
-                    let y_start_var_id = *subelement_to_var_id.get(start).unwrap().get("y").unwrap();
+                    let x_start_var_id =
+                        *subelement_to_var_id.get(start).unwrap().get("x").unwrap();
+                    let y_start_var_id =
+                        *subelement_to_var_id.get(start).unwrap().get("y").unwrap();
                     let x_end_var_id = *subelement_to_var_id.get(end).unwrap().get("x").unwrap();
                     let y_end_var_id = *subelement_to_var_id.get(end).unwrap().get("y").unwrap();
                     let x_dist = variable_inits[x_end_var_id] - variable_inits[x_start_var_id];
@@ -318,7 +320,7 @@ impl CadDocument {
                         .or_insert(HashMap::new());
                     element_map.insert("length".to_owned(), variable_inits.len());
                     variable_inits.push((x_dist * x_dist + y_dist * y_dist).sqrt());
-                    let len_var_id = variable_inits.len()-1;
+                    let len_var_id = variable_inits.len() - 1;
                     equations.push(Expression::Subtract(
                         Box::new(Expression::Add(
                             Box::new(Expression::Multiply(
@@ -351,20 +353,53 @@ impl CadDocument {
                 _ => panic!("Should only reach Line arm!"),
             }
         }
+        // should be able to do everything in this loop actually?
+        for element in self.timeline.iter() {
+            match element.def {
+                ElementDefinition::EqualLengthConstraint(first, second) => {
+                    let first_var_id = *subelement_to_var_id
+                        .get(&first)
+                        .unwrap()
+                        .get("length")
+                        .unwrap();
+                    let second_var_id = *subelement_to_var_id
+                        .get(&second)
+                        .unwrap()
+                        .get("length")
+                        .unwrap();
+                    equations.push(Expression::Subtract(
+                        Box::new(Expression::Variable(first_var_id)),
+                        Box::new(Expression::Variable(second_var_id)),
+                    ));
+                }
+                _ => (),
+            }
+        }
         let mut constraint_solver = ConstraintSolver::new(equations, variable_inits);
         let vars_solved = constraint_solver.solve()?;
         // TODO: is there a way to do this safely without cloning?
         for element in self.timeline.iter() {
             match &element.def {
                 ElementDefinition::Point(_def) => {
-                    let x = vars_solved[*subelement_to_var_id.get(&element.id).unwrap().get("x").unwrap()];
-                    let y = vars_solved[*subelement_to_var_id.get(&element.id).unwrap().get("y").unwrap()];
+                    let x = vars_solved[*subelement_to_var_id
+                        .get(&element.id)
+                        .unwrap()
+                        .get("x")
+                        .unwrap()];
+                    let y = vars_solved[*subelement_to_var_id
+                        .get(&element.id)
+                        .unwrap()
+                        .get("y")
+                        .unwrap()];
 
                     self.model.points.insert(
                         element.id,
                         CadModelElement {
                             element: CadModelPoint {
-                                location: Vec2 { x: x as f32, y: y as f32 },
+                                location: Vec2 {
+                                    x: x as f32,
+                                    y: y as f32,
+                                },
                             },
                             selectable: element.selectable,
                         },
@@ -378,7 +413,13 @@ impl CadDocument {
                             start: raw_start_id,
                             end: raw_end_id,
                         } => {
-                            start = self.model.points.get(&raw_start_id).unwrap().element.location;
+                            start = self
+                                .model
+                                .points
+                                .get(&raw_start_id)
+                                .unwrap()
+                                .element
+                                .location;
                             end = self.model.points.get(&raw_end_id).unwrap().element.location;
                         }
                     }
