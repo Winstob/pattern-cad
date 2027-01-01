@@ -13,7 +13,7 @@ use crate::cad::model::CadModel;
 use crate::commands::UiCommand;
 use crate::ui::{ViewportEvent, ViewportInput};
 use document::CadDocument;
-use element::{ElementDefinition, LineDefinition, PointDefinition};
+use element::ElementDefinition;
 use expression::Expression;
 use tool::*;
 use view::CadView;
@@ -105,10 +105,8 @@ impl CadEngine {
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
                     model.begin_transaction()?;
                     let _feature_id = model.new_element(ElementDefinition::Point(
-                        PointDefinition::Coordinates {
-                            x: Expression::Constant(world_pos.x.into()),
-                            y: Expression::Constant(world_pos.y.into()),
-                        },
+                        Expression::Constant(world_pos.x.into()),
+                        Expression::Constant(world_pos.y.into()),
                     ))?;
                     model.commit_transaction()?;
                 }
@@ -126,18 +124,13 @@ impl CadEngine {
                         None => (
                             true,
                             model.new_element(ElementDefinition::Point(
-                                PointDefinition::Coordinates {
-                                    x: Expression::Constant(world_pos.x.into()),
-                                    y: Expression::Constant(world_pos.y.into()),
-                                },
+                                Expression::Constant(world_pos.x.into()),
+                                Expression::Constant(world_pos.y.into()),
                             ))?,
                         ),
                     };
-                    let line_id =
-                        model.new_element(ElementDefinition::Line(LineDefinition::Endpoints {
-                            start: start_point_id,
-                            end: start_point_id,
-                        }))?;
+                    let line_id = model
+                        .new_element(ElementDefinition::Line(start_point_id, start_point_id))?;
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
                         line_id,
@@ -157,10 +150,7 @@ impl CadEngine {
                     // just have to update the selectability and state here.
                     if *owns_end_point {
                         let end_point_id = match &model.get_element(*line_id)?.def {
-                            ElementDefinition::Line(LineDefinition::Endpoints {
-                                start: _,
-                                end,
-                            }) => *end,
+                            ElementDefinition::Line(_, end) => *end,
                             def => {
                                 return Err(format!(
                                     "Couldn't get endpoint from in-progress line element: {def:?}"
@@ -175,9 +165,7 @@ impl CadEngine {
                     // start the next line
                     model.begin_transaction()?;
                     let start_point_id = match &model.get_element(*line_id)?.def {
-                        ElementDefinition::Line(LineDefinition::Endpoints { start: _, end }) => {
-                            *end
-                        }
+                        ElementDefinition::Line(_, end) => *end,
                         def => {
                             return Err(format!(
                                 "Couldn't get endpoint from in-progress line element: {def:?}"
@@ -185,10 +173,7 @@ impl CadEngine {
                         }
                     };
                     let line_id = model
-                        .new_element(ElementDefinition::Line(LineDefinition::Endpoints {
-                            start: start_point_id,
-                            end: start_point_id,
-                        }))
+                        .new_element(ElementDefinition::Line(start_point_id, start_point_id))
                         .expect("Feature should already exist during creation");
 
                     self.active_tool = CadTool::DrawLine(DrawLineState::PickEnd {
@@ -210,9 +195,7 @@ impl CadEngine {
                             .viewport_to_world(&position, &input.viewport_size, pixels_per_mm);
 
                     let (start_point_id, end_point_id) = match &model.get_element(*line_id)?.def {
-                        ElementDefinition::Line(LineDefinition::Endpoints { start, end }) => {
-                            (*start, *end)
-                        }
+                        ElementDefinition::Line(start, end) => (*start, *end),
                         def => {
                             return Err(format!(
                                 "Couldn't get endpoint from in-progress line element: {def:?}"
@@ -234,10 +217,8 @@ impl CadEngine {
                         None => (
                             true,
                             model.new_element(ElementDefinition::Point(
-                                PointDefinition::Coordinates {
-                                    x: Expression::Constant(world_pos.x.into()),
-                                    y: Expression::Constant(world_pos.y.into()),
-                                },
+                                Expression::Constant(world_pos.x.into()),
+                                Expression::Constant(world_pos.y.into()),
                             ))?,
                         ),
                     };
@@ -247,11 +228,8 @@ impl CadEngine {
                     }
                     model.remove_element(*line_id)?;
 
-                    let line_id =
-                        model.new_element(ElementDefinition::Line(LineDefinition::Endpoints {
-                            start: start_point_id,
-                            end: end_point_id_new,
-                        }))?;
+                    let line_id = model
+                        .new_element(ElementDefinition::Line(start_point_id, end_point_id_new))?;
                     if owns_end_point_new {
                         model.get_element(end_point_id_new)?.selectable = false;
                     }

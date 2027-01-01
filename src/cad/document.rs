@@ -1,5 +1,4 @@
 use super::constraint_solver::ConstraintSolver;
-use super::element::{LineDefinition, PointDefinition};
 use super::expression::Expression;
 use super::model::CadModel;
 use crate::cad::action::Action;
@@ -287,7 +286,7 @@ impl CadDocument {
                 .entry(element.id)
                 .or_insert(HashMap::new());
             match &element.def {
-                ElementDefinition::Point(PointDefinition::Coordinates { x, y }) => {
+                ElementDefinition::Point(x, y) => {
                     // TODO: maybe we should remove the PointDefinition stuff
                     // entirely? i feel like the expression stuff should be
                     // reserved for the constraints only.
@@ -306,7 +305,7 @@ impl CadDocument {
             .filter(|&element| matches!(element.def, ElementDefinition::Line(..)))
         {
             match &element.def {
-                ElementDefinition::Line(LineDefinition::Endpoints { start, end }) => {
+                ElementDefinition::Line(start, end) => {
                     let x_start_var_id =
                         *subelement_to_var_id.get(start).unwrap().get("x").unwrap();
                     let y_start_var_id =
@@ -380,7 +379,7 @@ impl CadDocument {
         // TODO: is there a way to do this safely without cloning?
         for element in self.timeline.iter() {
             match &element.def {
-                ElementDefinition::Point(_def) => {
+                ElementDefinition::Point(..) => {
                     let x = vars_solved[*subelement_to_var_id
                         .get(&element.id)
                         .unwrap()
@@ -405,24 +404,9 @@ impl CadDocument {
                         },
                     );
                 }
-                ElementDefinition::Line(def) => {
-                    let start: Vec2;
-                    let end: Vec2;
-                    match def {
-                        LineDefinition::Endpoints {
-                            start: raw_start_id,
-                            end: raw_end_id,
-                        } => {
-                            start = self
-                                .model
-                                .points
-                                .get(&raw_start_id)
-                                .unwrap()
-                                .element
-                                .location;
-                            end = self.model.points.get(&raw_end_id).unwrap().element.location;
-                        }
-                    }
+                ElementDefinition::Line(start_id, end_id) => {
+                    let start: Vec2 = self.model.points.get(&start_id).unwrap().element.location;
+                    let end: Vec2 = self.model.points.get(&end_id).unwrap().element.location;
                     self.model.lines.insert(
                         element.id,
                         CadModelElement {

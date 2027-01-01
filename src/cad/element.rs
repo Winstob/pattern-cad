@@ -10,18 +10,8 @@ pub struct Element {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ElementDefinition {
-    Point(PointDefinition),
-    Line(LineDefinition),
+    Point(Expression, Expression), // x, y
+    Line(ElementId, ElementId),    // start, end points
     EqualLengthConstraint(ElementId, ElementId),
     Dummy,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum PointDefinition {
-    Coordinates { x: Expression, y: Expression },
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum LineDefinition {
-    Endpoints { start: ElementId, end: ElementId },
 }
